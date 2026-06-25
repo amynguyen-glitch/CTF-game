@@ -1,0 +1,44 @@
+name: extract-car
+on: workflow_dispatch
+jobs:
+  extract:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build-and-extract
+        run: |
+          mkdir -p out
+          {
+            set -x
+            echo "=== repo files ==="; find . -maxdepth 3 -type f -not -path './.git/*'
+
+            git clone https://github.com/steventroughtonsmith/cartool || echo CLONE_FAILED
+            SRC=$(find cartool -name '*.m' | head -1); echo "SRC=$SRC"
+
+            echo "=== compile (full frameworks + forced headers) ==="
+            xcrun clang -fobjc-arc -o cartool_bin "$SRC" \
+              -include Foundation/Foundation.h \
+              -include CoreGraphics/CoreGraphics.h \
+              -include ImageIO/ImageIO.h \
+              -include CoreServices/CoreServices.h \
+              -framework Foundation \
+              -framework CoreGraphics \
+              -framework ImageIO \
+              -framework CoreServices \
+              -framework AppKit \
+              -F /System/Library/PrivateFrameworks -framework CoreUI 2>&1 || echo COMPILE_FAILED
+            ls -la cartool_bin 2>&1 || echo NO_BINARY
+
+            CAR=$(find . -name '*.car' -not -path './cartool/*' | head -1)
+            echo "CAR=$CAR"
+
+            echo "=== run extraction ==="
+            ./cartool_bin "$CAR" out 2>&1 || echo RUN_FAILED
+
+            echo "=== out contents ==="; ls -la out
+          } 2>&1 | tee out/build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result
+          path: out
